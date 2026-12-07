@@ -6,7 +6,8 @@ import ale_py
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from customEnvironment import PacmanRewardWrapper
+import os
+import matplotlib.pyplot as plt
 
 
 class ReplayBuffer:
@@ -23,13 +24,12 @@ class ReplayBuffer:
     def __len__(self):
         return len(self.memory)
 
-
 class DQN(nn.Module):
 
     def __init__(self, action_size):
         super().__init__()
 
-        self.conv1 = nn.Conv2d(4, 32, kernel_size=8, stride=4)
+        self.conv1 = nn.Conv2d(4, 32, kernel_size=8, stride=4) 
         self.conv2 = nn.Conv2d(32, 64, kernel_size=4, stride=2)
         self.conv3 = nn.Conv2d(64, 64, kernel_size=3, stride=1)
 
@@ -46,7 +46,6 @@ class DQN(nn.Module):
         x = self.fc2(x)
 
         return x
-
 
 class Agent:
 
@@ -65,6 +64,7 @@ class Agent:
         self.epsilon = 1.0
         self.epsilon_min = 0.05
         self.epsilon_decay_steps = 100_000
+        self.epsilon_decay_beta = 0.99999
         self.environment_steps = 0
 
         self.learn_steps = 0
@@ -73,19 +73,15 @@ class Agent:
     def choose_action(self, state):
         if random.random() > self.epsilon:
             with torch.no_grad():
-                state = state.to(self.device, dtype=torch.float32) / 255.0
+                state = state.unsqueeze(0).to(self.device, dtype=torch.float32) / 255.0
                 q_values = self.q_network(state)
                 return torch.argmax(q_values, dim=1).item()
         else:
             return random.randrange(self.action_size)
 
-    def update_epsilon(self):
+    def update_epsilon(self): #Changed to Exponential Epsilon Decay
         self.environment_steps += 1
-        progress = min(self.environment_steps / self.epsilon_decay_steps, 1.0)
-        self.epsilon = max(
-            self.epsilon_min,
-            1.0 - progress * (1.0 - self.epsilon_min)
-        )
+        self.epsilon = self.epsilon_decay_beta ** self.environment_steps
 
     def learn(self):
         if len(self.replayBuffer) < self.batch_size:
@@ -121,7 +117,6 @@ class Agent:
         experience = [obs, action, reward, next_obs, done]
         self.replayBuffer.add(experience)
 
-
 def zipExperience(batch):
     states, actions, rewards, next_states, dones = zip(*batch)
     states = torch.stack(states)
@@ -132,89 +127,30 @@ def zipExperience(batch):
     return states, actions, rewards, next_states, dones
 
 
-def preprocess_observation(observation):
+def preprocess_observation_grayscale(observation):
     state = torch.as_tensor(observation, dtype=torch.float32)
-    state = state.permute(2, 0, 1).unsqueeze(0)
+    return state
 
-    rgb_weights = torch.tensor([0.299, 0.587, 0.114]).view(1, 3, 1, 1)
-    state = (state * rgb_weights).sum(dim=1, keepdim=True)
-    state = F.interpolate(state, size=(84, 84), mode="area")
+def group_episode_rewards(rewards, group_size):
+    grouped_rewards = []
+    episode_numbers = []
 
-    return state.squeeze(0).squeeze(0).to(torch.uint8)
+    for i in range(0, len(rewards), group_size):
+        group = rewards[i:i + group_size]
+        grouped_rewards.append(sum(group) / len(group))
+        episode_numbers.append(i + len(group))
 
+    return episode_numbers, grouped_rewards
 
-def main():
-    env = gym.make(
-        "ALE/MsPacman-v5",   # different environments are: "ALE/MsPacman-v5", "ALE/Pacman-v5", "MsPacmanNoFrameskip-v4", "MsPacman-v4", "MsPacmanNoFrameskip-v0", "MsPacman-v0"
-        render_mode="rgb_array", #"human" or "rgb_array" human is for rendering the game, rgb_array is for getting the frames as numpy arrays
-        mode=2,
-        difficulty=0
-    )
-    
-    env = gym.wrappers.RecordVideo(
-      env,
-      video_folder="Double_DQN/Evidence/Videos",
-      episode_trigger=lambda episode_id: episode_id % 10 == 0,
-      name_prefix="pacman-video"
-    )
-    
-    env = PacmanRewardWrapper(env, -20, -0.01, 3)
+#Allows plotting of average rewards across groups of episodes (won't work well for small number of episodes)
+def plot_grouped_rewards(rewards, group_size, episode, folder_name): #Folder name should be parent folder for algorithm ie "DQN", "Double_DQN"
+    episode_numbers, grouped_rewards = group_episode_rewards(rewards, group_size)
 
-    observation, info = env.reset()
-
-    agent = Agent(env.action_space.n)
-    episodes = 100
-    rewards = []
-
-    for episode in range(episodes):
-        observation, info = env.reset()
-        total_reward = 0
-        done = False
-        frames = deque(maxlen=4)
-        first_frame = preprocess_observation(observation)
-        for _ in range(4):
-            frames.append(first_frame)
-
-        while not done:
-            state = torch.stack(tuple(frames))
-            state = state.unsqueeze(0)
-            action = agent.choose_action(state)
-
-            next_observation, reward, terminated, truncated, info = env.step(action)
-            done = terminated or truncated
-
-            frames.append(preprocess_observation(next_observation))
-            next_state = torch.stack(tuple(frames))
-            agent.remember(
-                state.squeeze(0),
-                action,
-                reward,
-                next_state,
-                done
-            )
-
-            agent.learn()
-
-            observation = next_observation
-            total_reward += reward
-            agent.update_epsilon()
-
-        rewards.append(total_reward)
-        print(f"Episode {episode} Reward: {total_reward:.2f}")
-        print(f"Epsilon: {agent.epsilon:.3f}")
-
-    env.close()
-    return rewards
-
-
-if __name__ == "__main__":
-    import os
-    rewards = main()
-    import matplotlib.pyplot as plt
-    plt.plot(rewards)
+    plt.plot(episode_numbers, grouped_rewards)
     plt.xlabel("Episode")
-    plt.ylabel("Total Reward")
+    plt.ylabel(f"Average Reward (Past {group_size} Episodes)")
     plt.title("Training Progress")
-    os.makedirs("Double_DQN/Evidence/Plots", exist_ok=True)
-    plt.savefig("Double_DQN/Evidence/Plots/training_progress.png")
-    plt.show()
+    os.makedirs(f"{folder_name}/Evidence/Plots", exist_ok=True)
+    plt.savefig(f"{folder_name}/Evidence/Plots/{folder_name}_{episode}_Episodes.png")
+    plt.close()
+    print("Plot Saved")

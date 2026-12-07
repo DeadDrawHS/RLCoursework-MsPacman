@@ -65,5 +65,5 @@ $RECYCLE.BIN/
 # Built Visual Studio Code Extensions
 *.vsix
 
-# Evidence
-DQN/Evidence/
+# Evidence (All evidence folders)
+**/Evidence/
