@@ -13,35 +13,47 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from customEnvironment import PacmanRewardWrapper
-from Default_DQN import ReplayBuffer, DQN, Agent, zipExperience, preprocess_observation_grayscale, plot_grouped_rewards
+from Default_DQN import environment_setup, Agent, zipExperience, preprocess_observation_grayscale, plot_grouped_rewards, save_model_weights
+
+class Double_DQN_Agent(Agent):
+    def learn(self):
+        if len(self.replayBuffer) < self.batch_size:
+            return
+
+        batch = self.replayBuffer.sample(self.batch_size)
+        states, actions, rewards, next_states, dones = zipExperience(batch)
+        states = states.to(self.device, dtype=torch.float32) / 255.0
+        actions = actions.to(self.device)
+        rewards = rewards.to(self.device)
+        next_states = next_states.to(self.device, dtype=torch.float32) / 255.0
+        dones = dones.to(self.device)
+
+        q_values = self.q_network(states)
+        current_q = q_values.gather(1, actions.unsqueeze(1)).squeeze(1)
+
+        with torch.no_grad(): 
+            next_q_values = self.q_network(next_states) # THE ONLY CHANGE FOR DOUBLE DQN
+            max_next_q = next_q_values.max(dim=1)[0]
+            target_q = rewards + self.gamma * max_next_q * (1 - dones)
+
+        loss = F.smooth_l1_loss(current_q, target_q)
+
+        self.optimiser.zero_grad()
+        loss.backward()
+        self.optimiser.step()
+
+        self.learn_steps += 1
+        if self.learn_steps % 1000 == 0:
+            self.target_network.load_state_dict(self.q_network.state_dict())
 
 
 def main():
-    env = gym.make(
-        "ALE/MsPacman-v5",   # different environments are: "ALE/MsPacman-v5", "ALE/Pacman-v5", "MsPacmanNoFrameskip-v4", "MsPacman-v4", "MsPacmanNoFrameskip-v0", "MsPacman-v0"
-        render_mode="rgb_array", #"human" or "rgb_array" human is for rendering the game, rgb_array is for getting the frames as numpy arrays
-        mode=2,
-        difficulty=0,
-        obs_type="grayscale",
-        frameskip = 4
-    )
-    
-    # env = gym.wrappers.RecordVideo(
-    #   env,
-    #   video_folder="Double_DQN/Evidence/Videos",
-    #   episode_trigger=lambda episode_id: episode_id % 10 == 0,
-    #   name_prefix="pacman-video"
-    # )
-    
-    env = gym.wrappers.ResizeObservation(env, (84, 84))
-    env = gym.wrappers.FrameStackObservation(
-        env,
-        stack_size=4
-    )
+    env = environment_setup(return_videos=False)
+    env = PacmanRewardWrapper(env, -20, -0.01, 3)
 
     observation, info = env.reset()
 
-    agent = Agent(env.action_space.n)
+    agent = Double_DQN_Agent(env.action_space.n)
     episode = 1
     
     max_training_steps = 10000
@@ -90,13 +102,8 @@ def main():
 
 
 if __name__ == "__main__":
-    import os
     rewards, agent, episode = main()
-    import matplotlib.pyplot as plt
-    PATH = f"Double_DQN/Model_Weights/Double_DQN_{episode}_Episodes.pth"
-    os.makedirs("Double_DQN/Model_Weights", exist_ok=True)
-    torch.save(agent.q_network.state_dict(), PATH)
-    print("Model Weights Saved")
+    save_model_weights(agent, episode, "Double_DQN") #use name of local folder ie "DQN"
     plot_grouped_rewards(rewards, 2, episode, "Double_DQN") 
     
     

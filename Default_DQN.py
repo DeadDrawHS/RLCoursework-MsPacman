@@ -10,6 +10,33 @@ import os
 import matplotlib.pyplot as plt
 
 
+def environment_setup(return_videos, folder_name = None):
+    env = gym.make(
+            "ALE/MsPacman-v5",   # different environments are: "ALE/MsPacman-v5", "ALE/Pacman-v5", "MsPacmanNoFrameskip-v4", "MsPacman-v4", "MsPacmanNoFrameskip-v0", "MsPacman-v0"
+            render_mode="rgb_array", #"human" or "rgb_array" human is for rendering the game, rgb_array is for getting the frames as numpy arrays
+            mode=2,
+            difficulty=0,
+            obs_type="grayscale",
+            frameskip = 4
+        )
+
+    if return_videos and folder_name is not None:    
+        env = gym.wrappers.RecordVideo(
+            env,
+            video_folder=f"{folder_name}/Evidence/Videos",
+            episode_trigger=lambda episode_id: episode_id % 10 == 0,
+            name_prefix="pacman-video"
+        )
+    
+    env = gym.wrappers.ResizeObservation(env, (84, 84))
+    env = gym.wrappers.FrameStackObservation(
+        env,
+        stack_size=4
+    )
+    
+
+    return env
+
 class ReplayBuffer:
 
     def __init__(self, capacity):
@@ -99,7 +126,7 @@ class Agent:
         current_q = q_values.gather(1, actions.unsqueeze(1)).squeeze(1)
 
         with torch.no_grad(): 
-            next_q_values = self.q_network(next_states) # THE ONLY CHANGE FOR DOUBLE DQN
+            next_q_values = self.target_network(next_states)
             max_next_q = next_q_values.max(dim=1)[0]
             target_q = rewards + self.gamma * max_next_q * (1 - dones)
 
@@ -154,3 +181,9 @@ def plot_grouped_rewards(rewards, group_size, episode, folder_name): #Folder nam
     plt.savefig(f"{folder_name}/Evidence/Plots/{folder_name}_{episode}_Episodes.png")
     plt.close()
     print("Plot Saved")
+
+def save_model_weights(agent, episode, folder_name):
+    PATH = f"{folder_name}/Model_Weights/{folder_name}_{episode}_Episodes.pth"
+    os.makedirs(f"{folder_name}/Model_Weights", exist_ok=True)
+    torch.save(agent.q_network.state_dict(), PATH)
+    print("Model Weights Saved")
