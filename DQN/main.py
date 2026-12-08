@@ -1,5 +1,10 @@
+import os
+import sys
 import random
 from collections import deque
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, ".."))
 
 import gymnasium as gym
 import ale_py

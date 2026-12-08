@@ -65,5 +65,9 @@ $RECYCLE.BIN/
 # Built Visual Studio Code Extensions
 *.vsix
 
-# Evidence (All evidence folders)
+# Generated training artifacts
 **/Evidence/
+**/Model_Weights/
+
+# macOS metadata
+.DS_Store
