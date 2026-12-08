@@ -13,12 +13,13 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-# Import the shared pieces from the vanilla DQN instead of copying them
+# Import the shared pieces from the vanilla DQN and root customEnvironment instead of copying them
 HERE = os.path.dirname(os.path.abspath(__file__))                   # .../NoisyDQN
+sys.path.insert(0, os.path.join(HERE, ".."))                        # so root customEnvironment.py is found
 sys.path.insert(0, os.path.join(HERE, "..", "DQN"))                 # so "import main" finds DQN/main.py
 
 from main import Agent, preprocess_observation                      # DQN/main.py (safe: its training only runs under __main__)
-from customEnvironment import PacmanRewardWrapper                   # DQN/customEnvironment.py
+from customEnvironment import PacmanRewardWrapper                   # root customEnvironment.py
 
 gym.register_envs(ale_py)
 
