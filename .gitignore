@@ -1,5 +1,7 @@
 ### Python
 # Byte-compiled files
+### Python
+# Byte-compiled files
 __pycache__/
 *.py[cod]
 *$py.class
@@ -65,9 +67,13 @@ $RECYCLE.BIN/
 # Built Visual Studio Code Extensions
 *.vsix
 
-# Generated training artifacts
-**/Evidence/
-**/Model_Weights/
+# Evidence
+DIST_RL/Evidence
+Double_DQN/Evidence/
+DQN/Evidence/
+Dueling_DQN/Evidence/
+N_Step/Evidence
+Noisy_DQN/Evidence/
+PER/Evidence
 
-# macOS metadata
 .DS_Store
