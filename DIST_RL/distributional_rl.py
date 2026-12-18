@@ -1,5 +1,10 @@
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, ".."))
+
 import gymnasium as gym
-from gymnasium.wrappers import AtariPreprocessing, FrameStackObservation
 import ale_py
 import torch
 import torch.nn as nn
@@ -7,6 +12,9 @@ import torch.nn.functional as F
 import random
 from collections import deque
 import numpy as np
+
+from Default_DQN import environment_setup, plot_grouped_rewards
+from customEnvironment import PacmanRewardWrapper
 
 gym.register_envs(ale_py)
 
@@ -34,33 +42,20 @@ This improves DQN through allowing the agents conv nn to learn much richer repre
 
 device = torch.device("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
 
-# Stolen from PER
-env = gym.make("ALE/MsPacman-v5", render_mode=None, frameskip=1)
-# Conversion to grayscale and resizing to 84x84
-env = AtariPreprocessing(
-    env, 
-    screen_size=84,
-    grayscale_obs=True,
-    grayscale_newaxis=False,
-    scale_obs=False,
-    frame_skip=4,
-    terminal_on_life_loss=True,
-)
-# Frame stacking
-env = FrameStackObservation(env, stack_size=4)
+def make_env(return_videos=False, folder_name="DIST_RL"):
+    env = environment_setup(return_videos=return_videos, folder_name=folder_name)
+    return PacmanRewardWrapper(env, death_penalty=-20, time_penalty=-0.01, max_deaths=3)
+
 
 class C51Network(nn.Module):
-    def __init__(self, num_actions, num_atoms = 51):
+    def __init__(self, num_actions, num_atoms=51, v_min=-100.0, v_max=500.0):
         super().__init__()
-        self.v_min = -10.0
-        self.v_max = 10.0
+        self.v_min = v_min
+        self.v_max = v_max
         self.num_actions = num_actions
         self.num_atoms = num_atoms
 
-
-        # Creating the range of bins for the atoms, linspace creates a 1d tensor, which will hold our values, params = (min num, max num, number of intervals)
-        supports =  torch.linspace(self.v_min, self.v_max, self.num_atoms)
-
+        # Creating the range of bins for the atoms, linspace creates a 1d tensor, which will hold our values
         self.register_buffer("supports", torch.linspace(self.v_min, self.v_max, self.num_atoms))
 
         self.conv = nn.Sequential(
@@ -165,10 +160,10 @@ BATCH_SIZE = 32
 
 
 class C51Agent():
-    def __init__(self, num_actions):
+    def __init__(self, num_actions, num_atoms=51, v_min=-100.0, v_max=500.0):
         self.device = device
-        self.online_net = C51Network(num_actions).to(device)
-        self.target_net = C51Network(num_actions).to(device)
+        self.online_net = C51Network(num_actions, num_atoms=num_atoms, v_min=v_min, v_max=v_max).to(device)
+        self.target_net = C51Network(num_actions, num_atoms=num_atoms, v_min=v_min, v_max=v_max).to(device)
         self.target_net.load_state_dict(self.online_net.state_dict())
         self.target_net.eval()
         self.optimizer = torch.optim.Adam(self.online_net.parameters(), lr=1e-4)
@@ -178,18 +173,60 @@ class C51Agent():
         self.num_actions = num_actions
         self.gamma = GAMMA
         self.batch_size = BATCH_SIZE
-        
 
-    def select_action(self, state):
-        if random.random() < self.epsilon:
+    def select_action(self, state, eval_mode=False):
+        if not eval_mode and random.random() < self.epsilon:
             return random.randrange(self.num_actions)
-        else:
-            with torch.no_grad(): # during gameplay we dont want gradients
-            
-                state_tensor = torch.from_numpy(np.array(state)).unsqueeze(0).to(self.device)
-                q_values = self.online_net.get_q_values(state_tensor)
 
+        with torch.no_grad(): # during gameplay we dont want gradients
+            state_tensor = torch.from_numpy(np.array(state)).unsqueeze(0).to(self.device)
+            q_values = self.online_net.get_q_values(state_tensor)
             return q_values.argmax(dim=1).item()
+
+    def save(self, path, episode=0, total_steps=0):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        checkpoint = {
+            "online_net": self.online_net.state_dict(),
+            "target_net": self.target_net.state_dict(),
+            "optimizer": self.optimizer.state_dict(),
+            "epsilon": float(self.epsilon),
+            "episode": int(episode),
+            "total_steps": int(total_steps),
+            "num_actions": int(self.num_actions),
+            "num_atoms": int(self.online_net.num_atoms),
+            "v_min": float(self.online_net.v_min),
+            "v_max": float(self.online_net.v_max),
+        }
+        torch.save(checkpoint, path)
+        print(f"Saved C51 checkpoint to {path}")
+
+    def load(self, path, resume_training=False):
+        checkpoint = torch.load(path, map_location=self.device, weights_only=True)
+        if isinstance(checkpoint, dict) and "online_net" in checkpoint:
+            self.online_net.load_state_dict(checkpoint["online_net"])
+            if "target_net" in checkpoint:
+                self.target_net.load_state_dict(checkpoint["target_net"])
+            else:
+                self.target_net.load_state_dict(self.online_net.state_dict())
+            if resume_training:
+                if "optimizer" in checkpoint:
+                    self.optimizer.load_state_dict(checkpoint["optimizer"])
+                self.epsilon = checkpoint.get("epsilon", self.epsilon)
+            loaded_episode = checkpoint.get("episode", 0)
+            loaded_steps = checkpoint.get("total_steps", 0)
+        else:
+            # Also supports raw state_dict files saved via torch.save(net.state_dict(), path)
+            self.online_net.load_state_dict(checkpoint)
+            self.target_net.load_state_dict(self.online_net.state_dict())
+            loaded_episode = 0
+            loaded_steps = 0
+
+        if resume_training:
+            self.online_net.train()
+        else:
+            self.online_net.eval()
+        self.target_net.eval()
+        return loaded_episode, loaded_steps
 
 
     def learn(self, replay_buffer):
@@ -231,56 +268,150 @@ class C51Agent():
 
 
 
-if __name__ == "__main__":
-    # time to start the training loop 
+def load_c51_agent(path, num_actions=None, num_atoms=51, v_min=-100.0, v_max=500.0, resume_training=False):
+    """Instantiate a C51Agent and load saved parameters from `path`."""
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    if isinstance(checkpoint, dict) and "online_net" in checkpoint:
+        num_actions = checkpoint.get("num_actions", num_actions)
+        num_atoms = checkpoint.get("num_atoms", num_atoms)
+        v_min = checkpoint.get("v_min", v_min)
+        v_max = checkpoint.get("v_max", v_max)
 
+    if num_actions is None:
+        env = make_env(return_videos=False)
+        num_actions = env.action_space.n
+        env.close()
+
+    agent = C51Agent(num_actions, num_atoms=num_atoms, v_min=v_min, v_max=v_max)
+    agent.load(path, resume_training=resume_training)
+    return agent
+
+
+def train_c51(
+    max_episodes=500,
+    warmup_steps=5000,
+    target_update_freq=2000,
+    train_freq=4,
+    buffer_capacity=100000,
+    save_freq=50,
+    folder_name="DIST_RL",
+    return_videos=False,
+    resume_from=None,
+    num_atoms=51,
+    v_min=-100.0,
+    v_max=500.0,
+):
+    """Train a C51Agent on MsPacman and save checkpoints + grouped reward plots."""
+    env = make_env(return_videos=return_videos, folder_name=folder_name)
     num_actions = env.action_space.n
-    agent = C51Agent(num_actions)
-    replay_buffer = ReplayBuffer(capacity=100000)
+    agent = C51Agent(num_actions, num_atoms=num_atoms, v_min=v_min, v_max=v_max)
+    replay_buffer = ReplayBuffer(capacity=buffer_capacity)
 
-    WARMUP_STEPS = 5000
-    TARGET_UPDATE_FREQ = 2000
-    TRAIN_FREQ = 4
-    MAX_EPISODES = 500
+    start_episode = 1
     total_steps = 0
+    if resume_from is not None:
+        loaded_episode, total_steps = agent.load(resume_from, resume_training=True)
+        start_episode = loaded_episode + 1
 
-    for episode in range(MAX_EPISODES):
+    raw_rewards = []
+    shaped_rewards = []
+    best_raw_reward = float("-inf")
+    weights_dir = os.path.join(folder_name, "Model_Weights")
+    model_name = os.path.basename(os.path.normpath(folder_name))
 
-        state, info = env.reset()
-        done = False    
-        episode_reward = 0
+    for episode in range(start_episode, start_episode + max_episodes):
+        state, _ = env.reset()
+        done = False
+        episode_raw_reward = 0.0
+        episode_shaped_reward = 0.0
 
         while not done:
             total_steps += 1
-            # warmup vs action selection
-            if total_steps < WARMUP_STEPS:
+            if total_steps < warmup_steps:
                 action = env.action_space.sample()
             else:
                 action = agent.select_action(state)
 
-            # step environment
             next_state, reward, terminated, truncated, step_info = env.step(action)
             done = terminated or truncated
 
-            episode_reward += reward
+            episode_raw_reward += step_info.get("raw_reward", reward)
+            episode_shaped_reward += reward
 
-            # save to buffer:
             replay_buffer.add((state, action, reward, next_state, done))
             state = next_state
 
-            # Train every TRAIN_FREQ steps after warmup
-            if total_steps >= WARMUP_STEPS and total_steps % TRAIN_FREQ == 0:
+            if total_steps >= warmup_steps and total_steps % train_freq == 0:
                 agent.learn(replay_buffer)
 
-            # Update Target Network with the same weights as of the online network periodically
-            if total_steps >= WARMUP_STEPS and total_steps % TARGET_UPDATE_FREQ == 0:
+            if total_steps >= warmup_steps and total_steps % target_update_freq == 0:
                 agent.target_net.load_state_dict(agent.online_net.state_dict())
 
-            # the decay epsilon
-            if total_steps >= WARMUP_STEPS:
+            if total_steps >= warmup_steps:
                 agent.epsilon = max(agent.epsilon_min, agent.epsilon * agent.epsilon_decay)
 
-        print(f"Episode {episode} | Reward: {episode_reward:.2f} | Epsilon: {agent.epsilon:.3f} | Total Steps: {total_steps}")
+        raw_rewards.append(episode_raw_reward)
+        shaped_rewards.append(episode_shaped_reward)
+        print(
+            f"Episode {episode:4d}/{start_episode + max_episodes - 1} | "
+            f"Raw Score: {episode_raw_reward:6.1f} | Shaped: {episode_shaped_reward:6.1f} | "
+            f"Epsilon: {agent.epsilon:.3f} | Total Steps: {total_steps}"
+        )
+
+        if episode_raw_reward > best_raw_reward:
+            best_raw_reward = episode_raw_reward
+            agent.save(os.path.join(weights_dir, f"{model_name}_best.pth"), episode=episode, total_steps=total_steps)
+
+        if save_freq and episode % save_freq == 0:
+            agent.save(
+                os.path.join(weights_dir, f"{model_name}_{episode}_Episodes.pth"),
+                episode=episode,
+                total_steps=total_steps,
+            )
+
+    final_episode = start_episode + max_episodes - 1
+    if not save_freq or final_episode % save_freq != 0:
+        agent.save(
+            os.path.join(weights_dir, f"{model_name}_{final_episode}_Episodes.pth"),
+            episode=final_episode,
+            total_steps=total_steps,
+        )
+    env.close()
+
+    if shaped_rewards:
+        group_size = max(1, min(10, len(shaped_rewards)))
+        plot_grouped_rewards(shaped_rewards, group_size, final_episode, folder_name)
+
+    return agent, raw_rewards, shaped_rewards
+
+
+def evaluate_c51(weights_path, episodes=5, return_videos=False, folder_name="DIST_RL"):
+    """Load a trained C51Agent and evaluate it greedily without exploration."""
+    env = make_env(return_videos=return_videos, folder_name=folder_name)
+    agent = load_c51_agent(weights_path, num_actions=env.action_space.n, resume_training=False)
+
+    scores = []
+    for episode in range(1, episodes + 1):
+        state, _ = env.reset()
+        done = False
+        episode_score = 0.0
+
+        while not done:
+            action = agent.select_action(state, eval_mode=True)
+            next_state, reward, terminated, truncated, step_info = env.step(action)
+            done = terminated or truncated
+            state = next_state
+            episode_score += step_info.get("raw_reward", reward)
+
+        scores.append(episode_score)
+        print(f"Eval Episode {episode}/{episodes} | Raw Score: {episode_score:6.1f}")
+
+    env.close()
+    return scores
+
+
+if __name__ == "__main__":
+    train_c51(max_episodes=500, warmup_steps=5000, target_update_freq=2000, train_freq=4)
 
 
 

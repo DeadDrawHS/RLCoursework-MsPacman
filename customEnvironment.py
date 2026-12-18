@@ -1,4 +1,3 @@
-
 import gymnasium as gym
 
 
@@ -8,7 +7,7 @@ class PacmanRewardWrapper(gym.Wrapper):
         env,
         death_penalty=-10,
         time_penalty=-0.01,
-        max_deaths=3
+        max_deaths=3,
     ):
         super().__init__(env)
 
@@ -30,6 +29,9 @@ class PacmanRewardWrapper(gym.Wrapper):
     def step(self, action):
         obs, reward, terminated, truncated, info = self.env.step(action)
 
+        # Preserve unshaped Atari score delta before applying reward shaping
+        info["raw_reward"] = reward
+
         # Small penalty for every step
         reward += self.time_penalty
 
@@ -42,7 +44,7 @@ class PacmanRewardWrapper(gym.Wrapper):
 
         self.previous_lives = current_lives
 
-        if self.deaths >= self.max_deaths:
+        if self.max_deaths is not None and self.deaths >= self.max_deaths:
             terminated = True
 
         info["lives"] = current_lives
