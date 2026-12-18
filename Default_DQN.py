@@ -1,6 +1,7 @@
 import random
 from collections import deque
 
+import numpy as np
 import gymnasium as gym
 import ale_py
 import torch
@@ -33,7 +34,6 @@ def environment_setup(return_videos, folder_name = None):
         env,
         stack_size=4
     )
-    
 
     return env
 
@@ -158,32 +158,60 @@ def preprocess_observation_grayscale(observation):
     state = torch.as_tensor(observation, dtype=torch.float32)
     return state
 
-def group_episode_rewards(rewards, group_size):
-    grouped_rewards = []
-    episode_numbers = []
+# def group_episode_rewards(rewards, episode_training_steps, group_size):
+#     grouped_rewards = []
+#     grouped_steps = []
 
-    for i in range(0, len(rewards), group_size):
-        group = rewards[i:i + group_size]
-        grouped_rewards.append(sum(group) / len(group))
-        episode_numbers.append(i + len(group))
+#     for i in range(0, len(rewards), group_size):
+#         group = rewards[i:i + group_size]
+#         grouped_rewards.append(sum(group) / len(group))
+#         grouped_steps.append(episode_training_steps[i + group_size])
 
-    return episode_numbers, grouped_rewards
+#     return grouped_steps, grouped_rewards
 
-#Allows plotting of average rewards across groups of episodes (won't work well for small number of episodes)
-def plot_grouped_rewards(rewards, group_size, episode, folder_name): #Folder name should be parent folder for algorithm ie "DQN", "Double_DQN"
-    episode_numbers, grouped_rewards = group_episode_rewards(rewards, group_size)
+# #Allows plotting of average rewards across groups of episodes (won't work well for small number of episodes)
+# def plot_grouped_rewards(rewards, group_size, episode, folder_name): #Folder name should be parent folder for algorithm ie "DQN", "Double_DQN"
+#     grouped_steps, grouped_rewards = group_episode_rewards(rewards, group_size)
 
-    plt.plot(episode_numbers, grouped_rewards)
-    plt.xlabel("Episode")
-    plt.ylabel(f"Average Reward (Past {group_size} Episodes)")
-    plt.title("Training Progress")
-    os.makedirs(f"{folder_name}/Evidence/Plots", exist_ok=True)
-    plt.savefig(f"{folder_name}/Evidence/Plots/{folder_name}_{episode}_Episodes.png")
-    plt.close()
-    print("Plot Saved")
+#     plt.plot(grouped_steps, grouped_rewards)
+#     plt.xlabel("Episode")
+#     plt.ylabel(f"Average Reward (Past {group_size} Episodes)")
+#     plt.title("Training Progress")
+#     os.makedirs(f"{folder_name}/Evidence/Plots", exist_ok=True)
+#     plt.savefig(f"{folder_name}/Evidence/Plots/{folder_name}_{episode}_Episodes.png")
+#     plt.close()
+#     print("Plot Saved")
 
-def save_model_weights(agent, episode, folder_name):
-    PATH = f"{folder_name}/Model_Weights/{folder_name}_{episode}_Episodes.pth"
+def save_model_weights(agent, steps, folder_name):
+    PATH = f"{folder_name}/Model_Weights/{folder_name}_{steps}_Steps.pth"
     os.makedirs(f"{folder_name}/Model_Weights", exist_ok=True)
     torch.save(agent.q_network.state_dict(), PATH)
     print("Model Weights Saved")
+
+def plot_training(history, folder, steps, window=20):
+    path=f"{folder}/Evidence/Plots/training_progress_{steps}_steps.png"
+
+    steps = np.array(history["steps"])
+    score = np.array(history["score"])
+
+    if len(score) == 0:
+        return
+
+    w = min(window, len(score))
+    moving_avg = np.convolve(score, np.ones(w) / w, mode="valid")
+
+    plt.figure(figsize=(11, 6))
+
+    plt.plot(steps, score, alpha=0.3, label="Episode score")
+    plt.plot(steps[w - 1:], moving_avg, linewidth=2,
+             label=f"{w}-episode moving average")
+
+    plt.title("Training Progress")
+    plt.xlabel("Environment Steps")
+    plt.ylabel("Episode Reward")
+    plt.legend()
+    plt.grid(alpha=0.3)
+
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    plt.savefig(path, bbox_inches="tight")
+    plt.close()

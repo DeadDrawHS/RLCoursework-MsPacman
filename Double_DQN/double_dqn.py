@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from customEnvironment import PacmanRewardWrapper
-from Default_DQN import environment_setup, Agent, zipExperience, preprocess_observation_grayscale, plot_grouped_rewards, save_model_weights
+from Default_DQN import environment_setup, Agent, zipExperience, preprocess_observation_grayscale, plot_training, save_model_weights
 
 class Double_DQN_Agent(Agent):
     def learn(self):
@@ -57,9 +57,10 @@ def main():
     episode = 1
     
     max_training_steps = 10000
-    rewards = []
     total_reward = 0
     done = False
+
+    history = {"steps": [], "score": []}
 
     for step in range(max_training_steps):
         
@@ -87,7 +88,8 @@ def main():
         if done:
             
             observation, info = env.reset()
-            rewards.append(total_reward)
+            history["steps"].append(agent.environment_steps)
+            history["score"].append(total_reward)
             print(f"Episode {episode} Reward: {total_reward:.2f}")
             episode += 1
             total_reward = 0
@@ -98,12 +100,13 @@ def main():
             
     env.close()
     
-    return rewards, agent, episode
+    return history, agent, max_training_steps
 
 
 if __name__ == "__main__":
-    rewards, agent, episode = main()
-    save_model_weights(agent, episode, "Double_DQN") #use name of local folder ie "DQN"
-    plot_grouped_rewards(rewards, 2, episode, "Double_DQN") 
+    history, agent, steps = main()
+    save_model_weights(agent, steps, "Double_DQN") #use name of local folder ie "DQN"
+    plot_training(history=history, folder="Double_DQN", steps=steps, window=2)
+    
     
     
