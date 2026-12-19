@@ -79,15 +79,14 @@ class Agent:
     def __init__(self, action_size):
         self.replayBuffer = ReplayBuffer(5000)
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.q_network = DQN(action_size).to(self.device)
+        self.q_network = DQN(action_size).to(self.device) #set to train mode by default
         self.target_network = DQN(action_size).to(self.device)
-
         self.target_network.load_state_dict(self.q_network.state_dict())
-        self.target_network.eval()
+        self.target_network.eval() #Target network is not being trained, just copies state dict from q network. 
         self.optimiser = torch.optim.Adam(self.q_network.parameters(), lr=0.0001)
+
         self.batch_size = 32
         self.gamma = 0.99
-
         self.epsilon = 1.0
         self.epsilon_min = 0.05
         self.epsilon_decay_steps = 100_000
@@ -115,7 +114,7 @@ class Agent:
             return
 
         batch = self.replayBuffer.sample(self.batch_size)
-        states, actions, rewards, next_states, dones = zipExperience(batch)
+        states, actions, rewards, next_states, dones = self.zipExperience(batch)
         states = states.to(self.device, dtype=torch.float32) / 255.0
         actions = actions.to(self.device)
         rewards = rewards.to(self.device)
@@ -144,19 +143,69 @@ class Agent:
         experience = [obs, action, reward, next_obs, done]
         self.replayBuffer.add(experience)
 
-def zipExperience(batch):
-    states, actions, rewards, next_states, dones = zip(*batch)
-    states = torch.stack(states)
-    actions = torch.tensor(actions, dtype=torch.long)
-    rewards = torch.tensor(rewards, dtype=torch.float32)
-    next_states = torch.stack(next_states)
-    dones = torch.tensor(dones, dtype=torch.float32)
-    return states, actions, rewards, next_states, dones
+    def zipExperience(self, batch):
+        states, actions, rewards, next_states, dones = zip(*batch)
+        states = torch.stack(states)
+        actions = torch.tensor(actions, dtype=torch.long)
+        rewards = torch.tensor(rewards, dtype=torch.float32)
+        next_states = torch.stack(next_states)
+        dones = torch.tensor(dones, dtype=torch.float32)
+        return states, actions, rewards, next_states, dones
 
 
-def preprocess_observation_grayscale(observation):
-    state = torch.as_tensor(observation, dtype=torch.float32)
-    return state
+    def preprocess_observation_grayscale(self, observation):
+        state = torch.as_tensor(observation, dtype=torch.float32)
+        return state
+
+    def train_model(self, agent, env, steps):
+    
+        observation, info = env.reset()
+        episode = 1
+        max_training_steps = steps
+        total_reward = 0
+        done = False
+
+        history = {"steps": [], "score": []}
+
+        for step in range(max_training_steps):
+            
+            state = self.preprocess_observation_grayscale(observation)
+            action = agent.choose_action(state)
+
+            next_observation, reward, terminated, truncated, info = env.step(action)
+            done = terminated or truncated
+
+            next_state = self.preprocess_observation_grayscale(next_observation)
+            agent.remember(
+                state,
+                action,
+                reward,
+                next_state,
+                done
+            )
+
+            agent.learn()
+
+            observation = next_observation
+            total_reward += reward
+            agent.update_epsilon()
+
+            if done:
+                
+                observation, info = env.reset()
+                history["steps"].append(agent.environment_steps)
+                history["score"].append(total_reward)
+                print(f"Episode {episode} Reward: {total_reward:.2f}")
+                episode += 1
+                total_reward = 0
+                done = False
+
+            if step % (max_training_steps / 10) == 0: 
+                print(f"Step: {step}")
+                
+        env.close()
+        
+        return history, agent, max_training_steps
 
 # def group_episode_rewards(rewards, episode_training_steps, group_size):
 #     grouped_rewards = []
@@ -215,3 +264,36 @@ def plot_training(history, folder, steps, window=20):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     plt.savefig(path, bbox_inches="tight")
     plt.close()
+
+import json
+import os
+
+import json
+import os
+
+def save_training_history(history, model_name, steps):
+
+    # Project root (parent of model folders)
+    root = os.path.dirname(os.path.abspath(__file__))
+    filepath = os.path.join(root, "training_histories.json")
+
+    # Load existing runs
+    if os.path.exists(filepath):
+        with open(filepath, "r") as f:
+            runs = json.load(f)
+    else:
+        runs = {}
+
+    # Unique run identifier
+    run_name = f"{model_name}_{steps}"
+
+    # Add run
+    runs[run_name] = {
+        "model": model_name,
+        "steps": steps,
+        "history": history
+    }
+
+    # Save
+    with open(filepath, "w") as f:
+        json.dump(runs, f, indent=4)

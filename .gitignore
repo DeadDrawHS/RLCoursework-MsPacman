@@ -76,4 +76,6 @@ N_Step/Evidence
 Noisy_DQN/Evidence/
 PER/Evidence
 
+*/Evidence/*
+
 .DS_Store

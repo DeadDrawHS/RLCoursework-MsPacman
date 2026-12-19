@@ -179,15 +179,15 @@ def main():
             agent.learn()                                            # this resamples the noise
 
             total_reward += reward
-            agent.count_step()                                   # this only counts steps
+            agent.count_step()#                                   # this only counts steps
 
         rewards.append(total_reward)
-        sigmas.append(agent.q_network.mean_sigma())
+        sigmas.append(agent.q_network.mean_sigma()) #
         print(f"Episode {episode}: {total_reward:.2f}")
         print(f"Mean |sigma|: {sigmas[-1]:.5f}  (steps: {agent.environment_steps})")  # sigma replaces epsilon
 
     env.close()
-    return rewards, sigmas
+    return rewards, sigmas#
 
 
 if __name__ == "__main__":
