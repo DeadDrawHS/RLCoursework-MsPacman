@@ -14,7 +14,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from customEnvironment import PacmanRewardWrapper
 
-from Default_DQN import environment_setup, Agent, plot_training, save_model_weights
+from Default_DQN import environment_setup, Agent, plot_training, save_model_weights, save_training_history
 from Duelling_DQN.duelling_dqn import Duelling_DQN
 from Noisy_DQN.noisy_main import NoisyLinear
 
@@ -123,7 +123,7 @@ class Rainbow_DQN_Agent(Agent):
         self.optimiser.step()
 
         self.learn_steps += 1
-        if self.learn_steps % 1000 == 0:
+        if self.learn_steps % self.C == 0:
             self.target_network.load_state_dict(self.q_network.state_dict())
         #NOISY
         self.q_network.reset_noise()                                 # fresh noise for the next action + next update
@@ -174,4 +174,5 @@ def main():
 if __name__ == "__main__":
     history, agent, steps = main()
     save_model_weights(agent, steps, "Rainbow_DQN") #use name of local folder ie "DQN"
+    save_training_history(history, "Rainbow_DQN", steps)
     plot_training(history=history, folder="Rainbow_DQN", steps=steps, window=2)

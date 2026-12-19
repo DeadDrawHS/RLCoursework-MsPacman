@@ -77,7 +77,7 @@ class DQN(nn.Module):
 class Agent:
 
     def __init__(self, action_size):
-        self.replayBuffer = ReplayBuffer(5000)
+        self.replayBuffer = ReplayBuffer(50000) # 5000 too low
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.q_network = DQN(action_size).to(self.device) #set to train mode by default
         self.target_network = DQN(action_size).to(self.device)
@@ -86,7 +86,8 @@ class Agent:
         self.optimiser = torch.optim.Adam(self.q_network.parameters(), lr=0.0001)
 
         self.batch_size = 32
-        self.gamma = 0.99
+        self.C = 2500 # number of steps before target network matches q
+        self.gamma = 0.99 #Di25ount factor for next state reward
         self.epsilon = 1.0
         self.epsilon_min = 0.05
         self.epsilon_decay_steps = 100_000
@@ -136,7 +137,7 @@ class Agent:
         self.optimiser.step()
 
         self.learn_steps += 1
-        if self.learn_steps % 1000 == 0:
+        if self.learn_steps % self.C == 0:
             self.target_network.load_state_dict(self.q_network.state_dict())
 
     def remember(self, obs, action, reward, next_obs, done):
@@ -264,9 +265,6 @@ def plot_training(history, folder, steps, window=20):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     plt.savefig(path, bbox_inches="tight")
     plt.close()
-
-import json
-import os
 
 import json
 import os

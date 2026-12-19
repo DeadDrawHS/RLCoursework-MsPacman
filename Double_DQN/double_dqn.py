@@ -47,7 +47,7 @@ class Double_DQN_Agent(Agent):
         self.optimiser.step()
 
         self.learn_steps += 1
-        if self.learn_steps % 1000 == 0:
+        if self.learn_steps % self.C == 0:
             self.target_network.load_state_dict(self.q_network.state_dict())
 
 
@@ -56,7 +56,7 @@ def main():
     env = PacmanRewardWrapper(env, -20, -0.01, 3)
     agent = Double_DQN_Agent(env.action_space.n)
 
-    history, agent, steps = agent.train_model(agent, env, steps=10000)
+    history, agent, steps = agent.train_model(agent, env, steps=500000)
 
     return history, agent, steps
 
@@ -65,7 +65,7 @@ if __name__ == "__main__":
     history, agent, steps = main()
     save_model_weights(agent, steps, "Double_DQN") #use name of local folder ie "DQN"
     save_training_history(history, "Double_DQN", steps)
-    plot_training(history=history, folder="Double_DQN", steps=steps, window=2)
+    plot_training(history=history, folder="Double_DQN", steps=steps, window=20)
     
     
     

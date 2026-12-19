@@ -100,7 +100,7 @@ class N_Step_Agent(Agent):
         self.optimiser.step()
 
         self.learn_steps += 1
-        if self.learn_steps % 1000 == 0:
+        if self.learn_steps % self.C == 0:
             self.target_network.load_state_dict(self.q_network.state_dict())
 
     def remember(self, obs, action, reward, next_obs, done):
