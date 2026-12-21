@@ -12,8 +12,8 @@ import torch.nn.functional as F
 import random
 from collections import deque
 import numpy as np
-
-from Default_DQN import environment_setup, plot_grouped_rewards
+import matplotlib.pyplot as plt
+from Default_DQN import environment_setup, plot_training, save_training_history
 from customEnvironment import PacmanRewardWrapper
 
 gym.register_envs(ale_py)
@@ -158,6 +158,29 @@ class ReplayBuffer:
 GAMMA = 0.99
 BATCH_SIZE = 32
 
+# this is my own plotting function, I will use the plotting function in Default_DQN for consistency 
+# def plot_rewards_by_steps(rewards, episode_end_steps, folder_name, moving_window=10):
+#     if not rewards:
+#         return
+
+#     rewards_array = np.asarray(rewards, dtype=np.float64)
+#     moving_average = np.array([
+#         rewards_array[max(0, i - moving_window + 1):i + 1].mean()
+#         for i in range(len(rewards_array))
+#     ])
+
+#     os.makedirs(os.path.join(folder_name, "Evidence", "Plots"), exist_ok=True)
+#     plt.plot(episode_end_steps, rewards_array, alpha=0.3, label="Episode Reward")
+#     plt.plot(episode_end_steps, moving_average, linewidth=2, label=f"{moving_window}-Episode Moving Average")
+#     plt.xlabel("Environment Steps")
+#     plt.ylabel("Episode Reward")
+#     plt.title("C51 Training Progress by Environment Steps")
+#     plt.legend()
+#     plot_path = os.path.join(folder_name, "Evidence", "Plots", "DIST_RL_Training_Steps.png")
+#     plt.savefig(plot_path)
+#     plt.close()
+#     print(f"Step-based plot saved to {plot_path}")
+
 
 class C51Agent():
     def __init__(self, num_actions, num_atoms=51, v_min=-100.0, v_max=500.0):
@@ -288,12 +311,12 @@ def load_c51_agent(path, num_actions=None, num_atoms=51, v_min=-100.0, v_max=500
 
 
 def train_c51(
-    max_episodes=500,
+    max_training_steps=50000,
     warmup_steps=5000,
     target_update_freq=2000,
     train_freq=4,
     buffer_capacity=100000,
-    save_freq=50,
+    save_freq=10000,
     folder_name="DIST_RL",
     return_videos=False,
     resume_from=None,
@@ -301,7 +324,7 @@ def train_c51(
     v_min=-100.0,
     v_max=500.0,
 ):
-    """Train a C51Agent on MsPacman and save checkpoints + grouped reward plots."""
+    """Train C51 for an environment-step budget and save checkpoints periodically."""
     env = make_env(return_videos=return_videos, folder_name=folder_name)
     num_actions = env.action_space.n
     agent = C51Agent(num_actions, num_atoms=num_atoms, v_min=v_min, v_max=v_max)
@@ -313,19 +336,23 @@ def train_c51(
         loaded_episode, total_steps = agent.load(resume_from, resume_training=True)
         start_episode = loaded_episode + 1
 
+    target_steps = total_steps + max_training_steps
+    episode = start_episode
+    completed_episodes = 0
     raw_rewards = []
     shaped_rewards = []
+    episode_end_steps = []
     best_raw_reward = float("-inf")
     weights_dir = os.path.join(folder_name, "Model_Weights")
     model_name = os.path.basename(os.path.normpath(folder_name))
 
-    for episode in range(start_episode, start_episode + max_episodes):
+    while total_steps < target_steps:
         state, _ = env.reset()
         done = False
         episode_raw_reward = 0.0
         episode_shaped_reward = 0.0
 
-        while not done:
+        while not done and total_steps < target_steps:
             total_steps += 1
             if total_steps < warmup_steps:
                 action = env.action_space.sample()
@@ -352,66 +379,89 @@ def train_c51(
 
         raw_rewards.append(episode_raw_reward)
         shaped_rewards.append(episode_shaped_reward)
+        episode_end_steps.append(total_steps)
+
+        if done:
+            completed_episodes += 1
+
         print(
-            f"Episode {episode:4d}/{start_episode + max_episodes - 1} | "
-            f"Raw Score: {episode_raw_reward:6.1f} | Shaped: {episode_shaped_reward:6.1f} | "
-            f"Epsilon: {agent.epsilon:.3f} | Total Steps: {total_steps}"
+            f"Episode {episode:4d} | "
+            f"Steps {total_steps:7d}/{target_steps} | "
+            f"Raw {episode_raw_reward:7.1f} | "
+            f"Shaped {episode_shaped_reward:7.1f} | "
+            f"Epsilon: {agent.epsilon:.3f}"
         )
 
         if episode_raw_reward > best_raw_reward:
             best_raw_reward = episode_raw_reward
-            agent.save(os.path.join(weights_dir, f"{model_name}_best.pth"), episode=episode, total_steps=total_steps)
-
-        if save_freq and episode % save_freq == 0:
             agent.save(
-                os.path.join(weights_dir, f"{model_name}_{episode}_Episodes.pth"),
+                os.path.join(weights_dir, f"{model_name}_best.pth"),
                 episode=episode,
                 total_steps=total_steps,
             )
 
-    final_episode = start_episode + max_episodes - 1
-    if not save_freq or final_episode % save_freq != 0:
-        agent.save(
-            os.path.join(weights_dir, f"{model_name}_{final_episode}_Episodes.pth"),
-            episode=final_episode,
-            total_steps=total_steps,
-        )
-    env.close()
+        if save_freq and total_steps % save_freq == 0:
+            agent.save(
+                os.path.join(weights_dir, f"{model_name}_{total_steps}_Steps.pth"),
+                episode=episode,
+                total_steps=total_steps,
+            )
 
-    if shaped_rewards:
-        group_size = max(1, min(10, len(shaped_rewards)))
-        plot_grouped_rewards(shaped_rewards, group_size, final_episode, folder_name)
+        if done:
+            episode += 1
+
+    agent.save(
+        os.path.join(weights_dir, f"{model_name}_last.pth"),
+        episode=episode,
+        total_steps=total_steps,
+    )
+
+    history = {
+        "steps": episode_end_steps, 
+        "score": shaped_rewards,
+        }
+
+    plot_training(history, folder_name, total_steps, window = 10)
+
+    print(
+        f"Training finished at step {total_steps}: "
+        f"{completed_episodes} completed episodes, "
+        f"{len(raw_rewards)} episode segments"
+    )
+    env.close()
 
     return agent, raw_rewards, shaped_rewards
 
 
-def evaluate_c51(weights_path, episodes=5, return_videos=False, folder_name="DIST_RL"):
-    """Load a trained C51Agent and evaluate it greedily without exploration."""
-    env = make_env(return_videos=return_videos, folder_name=folder_name)
-    agent = load_c51_agent(weights_path, num_actions=env.action_space.n, resume_training=False)
+# def evaluate_c51(weights_path, episodes=5, return_videos=False, folder_name="DIST_RL"):
+#     """Load a trained C51Agent and evaluate it greedily without exploration."""
+#     env = make_env(return_videos=return_videos, folder_name=folder_name)
+#     agent = load_c51_agent(weights_path, num_actions=env.action_space.n, resume_training=False)
 
-    scores = []
-    for episode in range(1, episodes + 1):
-        state, _ = env.reset()
-        done = False
-        episode_score = 0.0
+#     scores = []
+#     for episode in range(1, episodes + 1):
+#         state, _ = env.reset()
+#         done = False
+#         episode_score = 0.0
 
-        while not done:
-            action = agent.select_action(state, eval_mode=True)
-            next_state, reward, terminated, truncated, step_info = env.step(action)
-            done = terminated or truncated
-            state = next_state
-            episode_score += step_info.get("raw_reward", reward)
+#         while not done:
+#             action = agent.select_action(state, eval_mode=True)
+#             next_state, reward, terminated, truncated, step_info = env.step(action)
+#             done = terminated or truncated
+#             state = next_state
+#             episode_score += step_info.get("raw_reward", reward)
 
-        scores.append(episode_score)
-        print(f"Eval Episode {episode}/{episodes} | Raw Score: {episode_score:6.1f}")
+#         scores.append(episode_score)
+#         print(f"Eval Episode {episode}/{episodes} | Raw Score: {episode_score:6.1f}")
 
-    env.close()
-    return scores
+#     env.close()
+#     return scores
+
+
 
 
 if __name__ == "__main__":
-    train_c51(max_episodes=500, warmup_steps=5000, target_update_freq=2000, train_freq=4)
+    train_c51()
 
 
 
