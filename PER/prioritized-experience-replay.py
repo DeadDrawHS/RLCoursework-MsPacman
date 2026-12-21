@@ -12,7 +12,7 @@ import numpy as np
 import torch
 import matplotlib.pyplot as plt
 
-from Default_DQN import environment_setup
+from Default_DQN import environment_setup, plot_training, save_training_history
 from customEnvironment import PacmanRewardWrapper
 
 gym.register_envs(ale_py)
@@ -23,15 +23,23 @@ def make_env(return_videos=False, folder_name="PER"):
     return PacmanRewardWrapper(env, death_penalty=-20, time_penalty=-0.01, max_deaths=3)
 
 
-def plot_rewards_by_steps(rewards, episode_end_steps, folder_name):
+def plot_rewards_by_steps(rewards, episode_end_steps, folder_name, moving_window=10):
     if not rewards:
         return
 
+    rewards_array = np.asarray(rewards, dtype=np.float64)
+    moving_average = np.array([
+        rewards_array[max(0, i - moving_window + 1):i + 1].mean()
+        for i in range(len(rewards_array))
+    ])
+
     os.makedirs(os.path.join(folder_name, "Evidence", "Plots"), exist_ok=True)
-    plt.plot(episode_end_steps, rewards)
+    plt.plot(episode_end_steps, rewards_array, alpha=0.3, label="Episode Reward")
+    plt.plot(episode_end_steps, moving_average, linewidth=2, label=f"{moving_window}-Episode Moving Average")
     plt.xlabel("Environment Steps")
     plt.ylabel("Episode Reward")
-    plt.title("Training Progress by Environment Steps")
+    plt.title("PER Training Progress by Environment Steps")
+    plt.legend()
     plot_path = os.path.join(folder_name, "Evidence", "Plots", "PER_Training_Steps.png")
     plt.savefig(plot_path)
     plt.close()
@@ -315,7 +323,7 @@ def train_per(
     # max_episodes=500,
 
     # Comment out max_training_steps if we want to run for a certain number of episodes
-    max_training_steps=100000,
+    max_training_steps=500000,
     warmup_steps=5000,
     batch_size=32,
     train_freq=4,
@@ -432,7 +440,14 @@ def train_per(
             episode += 1
 
     agent.save(os.path.join(weights_dir, f"{model_name}_last.pth"), episode=episode)
-    plot_rewards_by_steps(raw_rewards, episode_end_steps, folder_name)
+
+    history = {
+        "steps": episode_end_steps,
+        "score": shaped_rewards,
+    }
+
+    plot_training(history, folder_name, total_steps, window=10)
+    save_training_history(history, folder_name, total_steps)
 
     print(
         f"Training finished at step {total_steps}: "
