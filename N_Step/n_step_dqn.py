@@ -15,7 +15,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from customEnvironment import PacmanRewardWrapper
 from collections import deque
-from Default_DQN import environment_setup, Agent, plot_training, save_model_weights, save_training_history
+from Default_DQN import environment_setup, Agent, plot_training, plot_training_detailed, save_model_weights, save_training_history
 
 # class ReplayBuffer:
 
@@ -94,7 +94,8 @@ class N_Step_Agent(Agent):
             target_q = rewards + discounts * max_next_q * (1 - dones)
 
         loss = F.smooth_l1_loss(current_q, target_q)
-
+        self.loss_log.append(loss.item())
+        self.q_log.append(q_values.detach().max(dim=1)[0].mean().item())
         self.optimiser.zero_grad()
         loss.backward()
         self.optimiser.step()
@@ -282,4 +283,5 @@ if __name__ == "__main__":
     history, agent, steps = main()
     save_model_weights(agent, steps, "N_Step") #use name of local folder ie "DQN"
     save_training_history(history, "N_Step", steps)
-    plot_training(history, folder="N_Step", steps=steps, window=2)
+    # plot_training(history, folder="N_Step", steps=steps, window=2)
+    plot_training_detailed(history=history, folder="N_Step", steps=steps, window=2)

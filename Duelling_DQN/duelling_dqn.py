@@ -14,7 +14,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from customEnvironment import PacmanRewardWrapper
-from Default_DQN import environment_setup, Agent, plot_training, save_model_weights, save_training_history
+from Default_DQN import environment_setup, Agent, plot_training, plot_training_detailed, save_model_weights, save_training_history
 
 
 
@@ -80,3 +80,4 @@ if __name__ == "__main__":
     save_model_weights(agent, steps, "Duelling_DQN") #use name of local folder ie "DQN"
     save_training_history(history, "Duelling_DQN", steps)
     plot_training(history, folder="Duelling_DQN", steps=steps, window=2)
+    plot_training_detailed(history=history, folder="Duelling_DQN", steps=steps, window=20)

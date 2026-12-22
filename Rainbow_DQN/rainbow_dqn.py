@@ -14,7 +14,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from customEnvironment import PacmanRewardWrapper
 
-from Default_DQN import environment_setup, Agent, plot_training, save_model_weights, save_training_history
+from Default_DQN import environment_setup, Agent, plot_training, plot_training_detailed, save_model_weights, save_training_history
 from Duelling_DQN.duelling_dqn import Duelling_DQN
 from Noisy_DQN.noisy_main import NoisyLinear
 
@@ -61,6 +61,10 @@ class Rainbow_DQN(nn.Module):
 
         return q_values
 
+    def mean_sigma(self):                                            # monitoring purposes purely: average |sigma| across all noise
+        sigmas = [self.fc1.weight_sigma, self.noisy_value_stream.weight_sigma, self.noisy_action_advantage_stream.weight_sigma]      # sigma weights
+        return torch.cat([s.abs().flatten() for s in sigmas]).mean().item()  # the net "turning down" its own exploration
+
 #TODO INTEGRATE DISTRIBUTIONAL AND PER INTO THIS AGENT (currently 4/6 methods used)
 class Rainbow_DQN_Agent(Agent):
     def __init__(self,action_size):
@@ -69,11 +73,13 @@ class Rainbow_DQN_Agent(Agent):
         self.q_network = Rainbow_DQN(action_size).to(self.device)
         self.target_network = Rainbow_DQN(action_size).to(self.device)
         self.target_network.load_state_dict(self.q_network.state_dict())
-        self.target_network.eval()
+        # self.target_network.eval()  #Target Network left in train mode, so that still learns to generate noise for TD estimation
         self.optimiser = torch.optim.Adam(self.q_network.parameters(), lr=0.0001)
         #N_STEP CHANGE
         self.n_step = 3 # how many experiences to learn from
         self.n_step_buffer = deque(maxlen=self.n_step)
+        #NOISY 
+        self.exploration_type = "mean_sigma"
     #N_STEP
     def zipExperience(self, batch):
         states, actions, rewards, next_states, dones, discounts = zip(*batch)
@@ -117,7 +123,8 @@ class Rainbow_DQN_Agent(Agent):
             target_q = rewards + discounts * max_next_q * (1 - dones) #N_STEP
 
         loss = F.smooth_l1_loss(current_q, target_q)
-
+        self.loss_log.append(loss.item())
+        self.q_log.append(q_values.detach().max(dim=1)[0].mean().item())
         self.optimiser.zero_grad()
         loss.backward()
         self.optimiser.step()
@@ -143,6 +150,11 @@ class Rainbow_DQN_Agent(Agent):
                 experience = self.get_n_step_experience()
                 self.replayBuffer.add(experience)
                 self.n_step_buffer.popleft()
+
+    def update_epsilon(self):
+        # nothing to decay. Still count steps so environment_steps stays useful for logging.
+        self.environment_steps += 1
+
     def get_n_step_experience(self):
         buffer = list(self.n_step_buffer)
 
@@ -175,4 +187,5 @@ if __name__ == "__main__":
     history, agent, steps = main()
     save_model_weights(agent, steps, "Rainbow_DQN") #use name of local folder ie "DQN"
     save_training_history(history, "Rainbow_DQN", steps)
-    plot_training(history=history, folder="Rainbow_DQN", steps=steps, window=2)
+    # plot_training(history=history, folder="Rainbow_DQN", steps=steps, window=2)
+    plot_training_detailed(history=history, folder="Rainbow_DQN", steps=steps, exploration_type="mean_sigma", window=2)

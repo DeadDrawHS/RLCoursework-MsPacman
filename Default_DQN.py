@@ -9,6 +9,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 import os
 import matplotlib.pyplot as plt
+import json
+import os
 
 
 def environment_setup(return_videos, folder_name = None):
@@ -87,15 +89,18 @@ class Agent:
 
         self.batch_size = 32
         self.C = 2500 # number of steps before target network matches q
-        self.gamma = 0.99 #Di25ount factor for next state reward
+        self.gamma = 0.99 #Discount factor for next state reward
+        self.exploration_type = "epsilon"
         self.epsilon = 1.0
         self.epsilon_min = 0.05
-        self.epsilon_decay_steps = 100_000
+        self.epsilon_decay_steps = 100_000 # Not used currently
         self.epsilon_decay_beta = 0.99999
         self.environment_steps = 0
 
         self.learn_steps = 0
         self.action_size = action_size
+        self.loss_log = []
+        self.q_log = []
 
     def choose_action(self, state):
         if random.random() > self.epsilon:
@@ -108,7 +113,7 @@ class Agent:
 
     def update_epsilon(self): #Changed to Exponential Epsilon Decay
         self.environment_steps += 1
-        self.epsilon = self.epsilon_decay_beta ** self.environment_steps
+        self.epsilon = max(self.epsilon_min, self.epsilon_decay_beta ** self.environment_steps)
 
     def learn(self):
         if len(self.replayBuffer) < self.batch_size:
@@ -131,9 +136,11 @@ class Agent:
             target_q = rewards + self.gamma * max_next_q * (1 - dones)
 
         loss = F.smooth_l1_loss(current_q, target_q)
-
+        self.loss_log.append(loss.item())
+        self.q_log.append(q_values.detach().max(dim=1)[0].mean().item())
         self.optimiser.zero_grad()
         loss.backward()
+        torch.nn.utils.clip_grad_norm_(self.q_network.parameters(), 10)
         self.optimiser.step()
 
         self.learn_steps += 1
@@ -166,7 +173,7 @@ class Agent:
         total_reward = 0
         done = False
 
-        history = {"steps": [], "score": []}
+        history = {"steps": [], "score": [], "loss": [], "q": [], "epsilon": [], "mean_sigma": []}
 
         for step in range(max_training_steps):
             
@@ -196,10 +203,20 @@ class Agent:
                 observation, info = env.reset()
                 history["steps"].append(agent.environment_steps)
                 history["score"].append(total_reward)
+                history["loss"].append(np.mean(agent.loss_log) if agent.loss_log else np.nan)
+                history["q"].append(np.mean(agent.q_log) if agent.q_log else np.nan)
+                if agent.exploration_type == "epsilon":
+                    history["epsilon"].append(agent.epsilon)
+
+                elif agent.exploration_type == "mean_sigma":
+                    history["mean_sigma"].append(agent.q_network.mean_sigma())  
                 print(f"Episode {episode} Reward: {total_reward:.2f}")
                 episode += 1
                 total_reward = 0
                 done = False
+
+                agent.loss_log.clear()
+                agent.q_log.clear()
 
             if step % (max_training_steps / 10) == 0: 
                 print(f"Step: {step}")
@@ -266,8 +283,53 @@ def plot_training(history, folder, steps, window=20):
     plt.savefig(path, bbox_inches="tight")
     plt.close()
 
-import json
-import os
+#4 Plots including max-Q over time from Sams main.py
+# requires  history = {"steps": [], "score": [], "loss": [], "q": [], "epsilon": []} (no epsilon for noisy rainbow?)
+def plot_training_detailed(history, folder, steps, exploration_type="epsilon", window=20,):
+    path=f"{folder}/Evidence/Plots/training_progress_detailed_{steps}_steps.png"
+    steps = np.array(history["steps"])
+    score = np.array(history["score"])
+    if len(score) == 0:
+        return
+
+    w = min(window, len(score))
+    moving_avg = np.convolve(score, np.ones(w) / w, mode="valid")
+
+    fig, axes = plt.subplots(2, 2, figsize=(13, 8))
+
+    ax = axes[0, 0]
+    ax.plot(steps, score, alpha=0.3, label="Episode score")
+    ax.plot(steps[w - 1:], moving_avg, linewidth=2, label=f"{w}-episode average")
+    ax.set_title("Raw game score")
+    ax.set_xlabel("Environment steps")
+    ax.set_ylabel("Score")
+    ax.legend()
+
+    axes[0, 1].plot(steps, history["q"])
+    axes[0, 1].set_title("Mean max-Q")
+    axes[0, 1].set_xlabel("Environment steps")
+
+    axes[1, 0].plot(steps, history["loss"])
+    axes[1, 0].set_yscale("log")
+    axes[1, 0].set_title("Mean loss per episode")
+    axes[1, 0].set_xlabel("Environment steps")
+
+    if exploration_type == "epsilon" and "epsilon" in history:
+        axes[1, 1].plot(steps, history["epsilon"])
+        axes[1, 1].set_title("Epsilon")
+        axes[1, 1].set_xlabel("Environment steps")
+
+    elif exploration_type == "mean_sigma" and "mean_sigma" in history:
+        axes[1, 1].plot(steps, history["mean_sigma"])
+        axes[1, 1].set_title("Mean Noise Sigma")
+        axes[1, 1].set_xlabel("Environment steps")
+
+    fig.tight_layout()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fig.savefig(path)
+    plt.close(fig)
+
+
 
 def save_training_history(history, model_name, steps):
 

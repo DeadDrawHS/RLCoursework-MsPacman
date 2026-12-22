@@ -16,7 +16,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
-from Default_DQN import environment_setup, Agent, plot_training, save_model_weights, save_training_history
+from Default_DQN import environment_setup, Agent, plot_training, plot_training_detailed, save_model_weights, save_training_history
 from customEnvironment import PacmanRewardWrapper                  
 
 gym.register_envs(ale_py)
@@ -111,10 +111,10 @@ class NoisyAgent(Agent):
         self.q_network = NoisyDQN(action_size).to(self.device)       # noisy online network
         self.target_network = NoisyDQN(action_size).to(self.device)  # noisy target network
         self.target_network.load_state_dict(self.q_network.state_dict())
-
         self.target_network.train()
         self.optimiser = torch.optim.Adam(self.q_network.parameters(), lr=0.0001)  # rebuild: the old optimiser. Points at the old DQN's parameters. Same lr as DQN = fair test.
-
+        self.exploration_type = "mean_sigma"
+        
     def choose_action(self, state):
         # Noisy DQN ALWAYS takes the argmax - the noise in fc1/fc2 provides the exploration.
         with torch.no_grad():
@@ -122,7 +122,7 @@ class NoisyAgent(Agent):
             q_values = self.q_network(state)
             return torch.argmax(q_values, dim=1).item()
 
-    def count_step(self):
+    def update_epsilon(self):
         # nothing to decay. Still count steps so environment_steps stays useful for logging.
         self.environment_steps += 1
 
@@ -131,57 +131,6 @@ class NoisyAgent(Agent):
         self.q_network.reset_noise()                                 # fresh noise for the next action + next update
         self.target_network.reset_noise()
     
-    def train_model(self, agent, env, steps):
-        
-            observation, info = env.reset()
-            episode = 1
-            max_training_steps = steps
-            total_reward = 0
-            done = False
-    
-            history = {"steps": [], "score": []}
-            sigmas = []
-    
-            for step in range(max_training_steps):
-                
-                state = self.preprocess_observation_grayscale(observation)
-                action = agent.choose_action(state)
-    
-                next_observation, reward, terminated, truncated, info = env.step(action)
-                done = terminated or truncated
-    
-                next_state = self.preprocess_observation_grayscale(next_observation)
-                agent.remember(
-                    state,
-                    action,
-                    reward,
-                    next_state,
-                    done
-                )
-    
-                agent.learn()
-    
-                observation = next_observation
-                total_reward += reward
-                agent.update_epsilon()
-    
-                if done:
-                    
-                    observation, info = env.reset()
-                    # sigmas.append(agent.q_network.mean_sigma())  #Not tracking sigmas in this file
-                    history["steps"].append(agent.environment_steps)
-                    history["score"].append(total_reward)
-                    print(f"Episode {episode} Reward: {total_reward:.2f}")
-                    episode += 1
-                    total_reward = 0
-                    done = False
-    
-                if step % (max_training_steps / 10) == 0: 
-                    print(f"Step: {step}")
-                    
-            env.close()
-            
-            return history, agent, max_training_steps                         # independent noise for the target network
 
 def main():
     env = environment_setup(return_videos=False)
@@ -198,7 +147,8 @@ if __name__ == "__main__":
     history, agent, steps = main()
     save_model_weights(agent, steps, "Noisy_DQN") #use name of local folder ie "DQN"
     save_training_history(history, "Noisy_DQN", steps)
-    plot_training(history=history, folder="Noisy_DQN", steps=steps, window=2)
+    # plot_training(history=history, folder="Noisy_DQN", steps=steps, window=2)
+    plot_training_detailed(history=history, folder="Noisy_DQN", steps=steps, exploration_type="mean_sigma", window=2)
 
 
 # Reference:
