@@ -132,8 +132,13 @@ class PrioritizedReplayBuffer():
         self.epsilon = epsilon
         self.max_priority = 1.0 
 
-    def add(self, state, action, reward, next_state, done):
-        self.transition = (state, action, reward, next_state, done)
+    # Allows the PER buffer to store n-step transitions
+    def __len__(self):
+        return self.tree.num_of_entries
+
+    # Changed the parameters to *transition just to pack it all into a tuple
+    def add(self, *transition):
+        self.transition = transition
         priority = self.max_priority # New entries are added with max priority so that they arent left out of the sampling
         self.tree.add(priority, self.transition)
 

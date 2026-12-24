@@ -19,13 +19,13 @@ from customEnvironment import PacmanRewardWrapper
 gym.register_envs(ale_py)
 
 """
-Standard DQN gives out like discrete answers, which leaves out like a lot of additional information
+Standard DQN gives out discrete answers, which leaves out a lot of additional information
 
 Formally, it ignores risk and variance within the environment
 Distributional RL gives us a probability distribution of possible scores if I take an action
 
 Mechanism:
-To compute this for nns, we create a fixed histogram of 41 discrete values between a min and max return value
+To compute this for nns, we create a fixed histogram of 51 discrete values between a min and max return value
 (Usually -10 - 10), so we will have 51 intervals between -10 and 10. These are called support atoms
 
 1. To pick an action, calculate expected value by taking the weighted sum of the state-action Q-table, then take
@@ -116,7 +116,7 @@ class C51Network(nn.Module):
 
         # Handle edge case where b lands exactly on an integer (lower_bound == upper_bound).
         # Nudge bounds so the probability mass weights (upper - b) and (b - lower) don't both collapse to 0.
-        lower_bound[(upper_bound > 0) * (lower_bound == upper_bound)] -= 1
+        lower_bound[(upper_bound > 0) & (lower_bound == upper_bound)] -= 1
         upper_bound[(lower_bound < (num_atoms - 1)) * (lower_bound == upper_bound)] += 1
 
         # 3. Compute probability mass fractions for all atoms and batch items simultaneously
