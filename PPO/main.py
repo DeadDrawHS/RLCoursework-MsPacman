@@ -1,3 +1,13 @@
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PPO_DIR = Path(__file__).resolve().parent
+for import_path in (str(PROJECT_ROOT), str(PPO_DIR)):
+    if import_path in sys.path:
+        sys.path.remove(import_path)
+sys.path[:0] = [str(PROJECT_ROOT), str(PPO_DIR)]
+
 import torch
 import gymnasium as gym
 import numpy as np
@@ -38,8 +48,6 @@ env = PacmanRewardWrapper(
     death_penalty=-2,
     time_penalty=0,
     max_deaths=3,
-    no_movement_penalty=0,
-    stuck_steps=3
 )
 
 if render_mode == "rgb_array":
@@ -88,6 +96,7 @@ current_episode = 0
 #for episode in range(episodes):
 while agent.environment_steps < 1_000_000:
     obs, info = env.reset()
+    previous_deaths = 0
     total_reward = 0
     current_episode += 1    
     while True:
@@ -99,7 +108,9 @@ while agent.environment_steps < 1_000_000:
         
         total_reward += reward
 
-        training_reward = -5 if info["life_lost"] else np.sign(reward)
+        life_lost = info["deaths"] > previous_deaths
+        previous_deaths = info["deaths"]
+        training_reward = -5 if life_lost else np.sign(reward)
         total_steps += 1
 
         done = terminated or truncated
