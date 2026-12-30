@@ -300,9 +300,9 @@ def plot_training_detailed(history, folder, steps, exploration_type="epsilon", w
     ax = axes[0, 0]
     ax.plot(steps, score, alpha=0.3, label="Episode score")
     ax.plot(steps[w - 1:], moving_avg, linewidth=2, label=f"{w}-episode average")
-    ax.set_title("Raw game score")
+    ax.set_title("Shaped episode reward")
     ax.set_xlabel("Environment steps")
-    ax.set_ylabel("Score")
+    ax.set_ylabel("Shaped reward")
     ax.legend()
 
     axes[0, 1].plot(steps, history["q"])
