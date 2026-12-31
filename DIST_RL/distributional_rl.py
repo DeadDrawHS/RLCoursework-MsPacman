@@ -13,7 +13,7 @@ import random
 from collections import deque
 import numpy as np
 import matplotlib.pyplot as plt
-from Default_DQN import environment_setup, plot_training, plot_training_detailed, save_training_history
+from Default_DQN import environment_setup, plot_training_detailed, save_training_history
 from customEnvironment import PacmanRewardWrapper
 
 gym.register_envs(ale_py)
@@ -442,7 +442,6 @@ def train_c51(
         }
 
     save_training_history(history, model_name, total_steps)
-    plot_training(history, folder_name, total_steps, window = 10)
     plot_training_detailed(history, folder_name, total_steps, window=20)
 
     print(
