@@ -10,9 +10,9 @@ sys.path[:0] = [str(PROJECT_ROOT), str(PPO_DIR)]
 
 import torch
 import gymnasium as gym
-import numpy as np
 from agent import Agent
 from plotting import plot_training
+from Default_DQN import save_model_weights, save_training_history
 import matplotlib.pyplot as plt
 from customEnvironment import PacmanRewardWrapper
 
@@ -45,11 +45,12 @@ env = gym.wrappers.AtariPreprocessing(
 
 env = PacmanRewardWrapper(
     env,
-    death_penalty=-2,
-    time_penalty=0,
+    death_penalty=-20,
+    time_penalty=-0.01,
     max_deaths=3,
 )
 
+"""
 if render_mode == "rgb_array":
     env = gym.wrappers.RecordVideo(
       env,
@@ -57,7 +58,8 @@ if render_mode == "rgb_array":
       episode_trigger=lambda episode_id: episode_id % 50 == 0,
       name_prefix="pacman_ppo",
     )
-    
+"""
+ 
 env = gym.wrappers.FrameStackObservation(env, 4)
 
 
@@ -96,7 +98,6 @@ current_episode = 0
 #for episode in range(episodes):
 while agent.environment_steps < 1_000_000:
     obs, info = env.reset()
-    previous_deaths = 0
     total_reward = 0
     current_episode += 1    
     while True:
@@ -108,9 +109,6 @@ while agent.environment_steps < 1_000_000:
         
         total_reward += reward
 
-        life_lost = info["deaths"] > previous_deaths
-        previous_deaths = info["deaths"]
-        training_reward = -5 if life_lost else np.sign(reward)
         total_steps += 1
 
         done = terminated or truncated
@@ -122,7 +120,7 @@ while agent.environment_steps < 1_000_000:
         agent.remember(
             state.squeeze(0),
             action,
-            training_reward,
+            reward,
             terminated,
             truncated,
             log_prob,
@@ -144,13 +142,12 @@ while agent.environment_steps < 1_000_000:
               history["entropy"].append(agent.entropy_log[-1])
 
         obs = next_obs
-        total_reward += reward
 
         if done:
             break
     
     
-    print(f"Episode {current_episode}: {total_reward:.2f}")
+    #print(f"Episode {current_episode}: {total_reward:.2f}")
     
     history["episode_steps"].append(total_steps)
     history["episode_rewards"].append(total_reward)
@@ -171,3 +168,5 @@ if len(agent.rolloutBuffer) > 0:
 env.close()
 
 plot_training(history, path="PPO/Evidence/Plots/training_progress.png", window=20)
+save_model_weights(agent, total_steps, "PPO")
+save_training_history(history, "PPO", total_steps)

@@ -274,7 +274,7 @@ def main():
     env = PacmanRewardWrapper(env, -20, -0.01, 3)
     agent = N_Step_Agent(env.action_space.n)
 
-    history, agent, steps = agent.train_model(agent, env, steps = 10000)#
+    history, agent, steps = agent.train_model(agent, env, steps = 500000)#
 
     return history, agent, steps
 
@@ -283,5 +283,5 @@ if __name__ == "__main__":
     history, agent, steps = main()
     save_model_weights(agent, steps, "N_Step") #use name of local folder ie "DQN"
     save_training_history(history, "N_Step", steps)
-    # plot_training(history, folder="N_Step", steps=steps, window=2)
-    plot_training_detailed(history=history, folder="N_Step", steps=steps, window=2)
+    plot_training(history, folder="N_Step", steps=steps, window=20)
+    plot_training_detailed(history=history, folder="N_Step", steps=steps, window=20)
