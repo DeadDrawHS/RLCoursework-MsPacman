@@ -10,9 +10,8 @@ import torch.nn as nn
 import random
 import numpy as np
 import torch
-import matplotlib.pyplot as plt
 
-from Default_DQN import environment_setup, plot_training, save_training_history
+from Default_DQN import environment_setup, plot_training_detailed, save_training_history
 from customEnvironment import PacmanRewardWrapper
 
 gym.register_envs(ale_py)
@@ -21,29 +20,6 @@ gym.register_envs(ale_py)
 def make_env(return_videos=False, folder_name="PER"):
     env = environment_setup(return_videos=return_videos, folder_name=folder_name)
     return PacmanRewardWrapper(env, death_penalty=-20, time_penalty=-0.01, max_deaths=3)
-
-
-def plot_rewards_by_steps(rewards, episode_end_steps, folder_name, moving_window=10):
-    if not rewards:
-        return
-
-    rewards_array = np.asarray(rewards, dtype=np.float64)
-    moving_average = np.array([
-        rewards_array[max(0, i - moving_window + 1):i + 1].mean()
-        for i in range(len(rewards_array))
-    ])
-
-    os.makedirs(os.path.join(folder_name, "Evidence", "Plots"), exist_ok=True)
-    plt.plot(episode_end_steps, rewards_array, alpha=0.3, label="Episode Reward")
-    plt.plot(episode_end_steps, moving_average, linewidth=2, label=f"{moving_window}-Episode Moving Average")
-    plt.xlabel("Environment Steps")
-    plt.ylabel("Episode Reward")
-    plt.title("PER Training Progress by Environment Steps")
-    plt.legend()
-    plot_path = os.path.join(folder_name, "Evidence", "Plots", "PER_Training_Steps.png")
-    plt.savefig(plot_path)
-    plt.close()
-    print(f"Step-based plot saved to {plot_path}")
 
 
 # Q-network Architecture
@@ -287,7 +263,8 @@ class PERAgent():
         dones = torch.tensor(np.array(dones), dtype= torch.float32, device = self.device).unsqueeze(1)
         weights = torch.tensor(weights, dtype = torch.float32, device = self.device).unsqueeze(1)
 
-        current_q = self.online_net(states).gather(1, actions)
+        q_values = self.online_net(states)
+        current_q = q_values.gather(1, actions)
         with torch.no_grad():
             max_next_q = self.target_net(next_states).max(dim=1, keepdim=True)[0]
             target_q = rewards + (1 - dones) * 0.99 * max_next_q
@@ -304,6 +281,7 @@ class PERAgent():
         # Compute TD errors 
         td_error = (target_q - current_q).abs().detach().cpu().numpy().flatten()
         self.buffer.update_priorities(leaf_indices, td_error)
+        return loss.item(), q_values.max(dim=1)[0].mean().item()
 
 def load_per_agent(path, num_actions=None, buffer_capacity=100000, resume_training=False):
     """Instantiate a PERAgent and load saved parameters from `path`."""
@@ -339,7 +317,7 @@ def train_per(
     return_videos=False,
     resume_from=None,
 ):
-    """Train a PERAgent on MsPacman and save checkpoints + grouped reward plots."""
+    """Train a PERAgent on MsPacman and save checkpoints and training evidence."""
     env = make_env(return_videos=return_videos, folder_name=folder_name)
     num_actions = env.action_space.n
 
@@ -387,6 +365,8 @@ def train_per(
     shaped_rewards = []
     episode_end_steps = []
     best_raw_reward = float("-inf")
+    history = {"steps": [], "score": [], "loss": [], "q": [], "epsilon": []}
+    loss_log, q_log = [], []
 
     while total_steps < target_steps:
         state, _ = env.reset() # Resets the environment at the start of each episode
@@ -408,7 +388,10 @@ def train_per(
 
             # This is for batched training, we only want to train the network every train_freq(4) steps
             if total_steps % train_freq == 0: 
-                agent.train_step(batch_size)
+                metrics = agent.train_step(batch_size)
+                if metrics is not None:
+                    loss_log.append(metrics[0])
+                    q_log.append(metrics[1])
 
             # train the target network every target_update_freq steps
             if total_steps % target_update_freq == 0:
@@ -420,6 +403,13 @@ def train_per(
         raw_rewards.append(episode_raw_reward)
         shaped_rewards.append(episode_shaped_reward)
         episode_end_steps.append(total_steps)
+        history["steps"].append(total_steps)
+        history["score"].append(episode_shaped_reward)
+        history["loss"].append(float(np.mean(loss_log)) if loss_log else np.nan)
+        history["q"].append(float(np.mean(q_log)) if q_log else np.nan)
+        history["epsilon"].append(agent.current_epsilon())
+        loss_log.clear()
+        q_log.clear()
 
         if done:
             completed_episodes += 1
@@ -446,12 +436,7 @@ def train_per(
 
     agent.save(os.path.join(weights_dir, f"{model_name}_last.pth"), episode=episode)
 
-    history = {
-        "steps": episode_end_steps,
-        "score": shaped_rewards,
-    }
-
-    plot_training(history, folder_name, total_steps, window=10)
+    plot_training_detailed(history, folder_name, total_steps, window=20)
     save_training_history(history, folder_name, total_steps)
 
     print(

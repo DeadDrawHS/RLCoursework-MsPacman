@@ -13,7 +13,7 @@ import random
 from collections import deque
 import numpy as np
 import matplotlib.pyplot as plt
-from Default_DQN import environment_setup, plot_training, save_training_history
+from Default_DQN import environment_setup, plot_training_detailed, save_training_history
 from customEnvironment import PacmanRewardWrapper
 
 gym.register_envs(ale_py)
@@ -192,7 +192,7 @@ class C51Agent():
         self.optimizer = torch.optim.Adam(self.online_net.parameters(), lr=1e-4)
         self.epsilon = 1.0
         self.epsilon_min = 0.05
-        self.epsilon_decay = 0.99995
+        self.epsilon_decay = 0.99999 # same schedule as Default_DQN
         self.num_actions = num_actions
         self.gamma = GAMMA
         self.batch_size = BATCH_SIZE
@@ -289,6 +289,11 @@ class C51Agent():
         torch.nn.utils.clip_grad_norm_(self.online_net.parameters(), max_norm=10.0)
         self.optimizer.step()
 
+        # Same metrics as Default_DQN: batch loss and mean max-Q of the sampled states
+        with torch.no_grad():
+            q_values = (current_dist_all * self.online_net.supports).sum(dim=-1)
+        return loss.item(), q_values.max(dim=1)[0].mean().item()
+
 
 
 def load_c51_agent(path, num_actions=None, num_atoms=51, v_min=-100.0, v_max=500.0, resume_training=False):
@@ -311,7 +316,7 @@ def load_c51_agent(path, num_actions=None, num_atoms=51, v_min=-100.0, v_max=500
 
 
 def train_c51(
-    max_training_steps=50000,
+    max_training_steps=500000,
     warmup_steps=5000,
     target_update_freq=2000,
     train_freq=4,
@@ -342,6 +347,11 @@ def train_c51(
     raw_rewards = []
     shaped_rewards = []
     episode_end_steps = []
+    episode_losses = []
+    episode_qs = []
+    episode_epsilons = []
+    loss_log = []
+    q_log = []
     best_raw_reward = float("-inf")
     weights_dir = os.path.join(folder_name, "Model_Weights")
     model_name = os.path.basename(os.path.normpath(folder_name))
@@ -369,17 +379,24 @@ def train_c51(
             state = next_state
 
             if total_steps >= warmup_steps and total_steps % train_freq == 0:
-                agent.learn(replay_buffer)
+                metrics = agent.learn(replay_buffer)
+                if metrics is not None:
+                    loss_log.append(metrics[0])
+                    q_log.append(metrics[1])
 
             if total_steps >= warmup_steps and total_steps % target_update_freq == 0:
                 agent.target_net.load_state_dict(agent.online_net.state_dict())
 
-            if total_steps >= warmup_steps:
-                agent.epsilon = max(agent.epsilon_min, agent.epsilon * agent.epsilon_decay)
+            agent.epsilon = max(agent.epsilon_min, agent.epsilon_decay ** total_steps)
 
         raw_rewards.append(episode_raw_reward)
         shaped_rewards.append(episode_shaped_reward)
         episode_end_steps.append(total_steps)
+        episode_losses.append(float(np.mean(loss_log)) if loss_log else np.nan)
+        episode_qs.append(float(np.mean(q_log)) if q_log else np.nan)
+        episode_epsilons.append(agent.epsilon)
+        loss_log.clear()
+        q_log.clear()
 
         if done:
             completed_episodes += 1
@@ -419,9 +436,13 @@ def train_c51(
     history = {
         "steps": episode_end_steps, 
         "score": shaped_rewards,
+        "loss": episode_losses,
+        "q": episode_qs,
+        "epsilon": episode_epsilons,
         }
 
-    plot_training(history, folder_name, total_steps, window = 10)
+    save_training_history(history, model_name, total_steps)
+    plot_training_detailed(history, folder_name, total_steps, window=20)
 
     print(
         f"Training finished at step {total_steps}: "
@@ -461,7 +482,7 @@ def train_c51(
 
 
 if __name__ == "__main__":
-    train_c51()
+    train_c51(max_training_steps=500000)
 
 
 
