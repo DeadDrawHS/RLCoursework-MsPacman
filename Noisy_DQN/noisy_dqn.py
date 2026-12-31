@@ -138,7 +138,7 @@ def main():
 
     agent = NoisyAgent(env.action_space.n)
 
-    history, agent, steps = agent.train_model(agent, env, steps=10000)
+    history, agent, steps = agent.train_model(agent, env, steps=500000)
 
     return history, agent, steps
 
@@ -147,8 +147,8 @@ if __name__ == "__main__":
     history, agent, steps = main()
     save_model_weights(agent, steps, "Noisy_DQN") #use name of local folder ie "DQN"
     save_training_history(history, "Noisy_DQN", steps)
-    # plot_training(history=history, folder="Noisy_DQN", steps=steps, window=2)
-    plot_training_detailed(history=history, folder="Noisy_DQN", steps=steps, exploration_type="mean_sigma", window=2)
+    plot_training(history=history, folder="Noisy_DQN", steps=steps, window=20)
+    plot_training_detailed(history=history, folder="Noisy_DQN", steps=steps, exploration_type="mean_sigma", window=20)
 
 
 # Reference:
