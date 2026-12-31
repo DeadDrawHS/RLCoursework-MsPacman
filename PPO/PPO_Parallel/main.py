@@ -17,6 +17,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from PPO.PPO_Parallel.agent import Agent
 from customEnvironment import PacmanRewardWrapper
 from PPO.plotting import plot_training
+from Default_DQN import save_model_weights, save_training_history
 
 
 EVIDENCE_DIR = Path(__file__).resolve().parent / "Evidence"
@@ -39,8 +40,8 @@ def make_environment(env_index):
     )
     env = PacmanRewardWrapper(
         env,
-        death_penalty=-2,
-        time_penalty=0,
+        death_penalty=-20,
+        time_penalty=-0.01,
         max_deaths=3,
     )
     env = gym.wrappers.FrameStackObservation(env, stack_size=4)
@@ -80,7 +81,6 @@ def main():
 
     episode_rewards = np.zeros(num_envs, dtype=np.float64)
     episode_lengths = np.zeros(num_envs, dtype=np.int64)
-    previous_deaths = np.zeros(num_envs, dtype=np.int64)
     current_episode = 0
     last_plotted_episode = 0
     total_steps = 0
@@ -104,13 +104,10 @@ def main():
                 next_states = preprocess_observation(next_observations)
                 next_state_values = agent.get_values(next_states)
 
-                life_lost = infos["deaths"] > previous_deaths
-                training_rewards = np.where(life_lost, -5.0, np.sign(rewards))
-                previous_deaths = infos["deaths"].copy()
                 agent.remember(
                     states,
                     actions,
-                    training_rewards,
+                    rewards,
                     terminated,
                     truncated,
                     log_probs,
@@ -124,8 +121,8 @@ def main():
 
                 for env_index in np.flatnonzero(done):
                     current_episode += 1
-                    episode_reward = episode_rewards[env_index]
-                    episode_length = episode_lengths[env_index]
+                    episode_reward = float(episode_rewards[env_index])
+                    episode_length = int(episode_lengths[env_index])
 
                     #print(
                         #f"Episode {current_episode}: "
@@ -142,7 +139,6 @@ def main():
                     next_observations, _ = envs.reset(
                         options={"reset_mask": done}
                     )
-                    previous_deaths[done] = 0
 
                 observations = next_observations
 
@@ -175,6 +171,9 @@ def main():
         )
     finally:
         envs.close()
+
+    save_model_weights(agent, total_steps, "PPO/PPO_Parallel")
+    save_training_history(history, "PPO_Parallel", total_steps)
 
 
 if __name__ == "__main__":
