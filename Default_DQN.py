@@ -225,6 +225,42 @@ class Agent:
         
         return history, agent, max_training_steps
 
+    def evaluate_model(self, episodes, env):
+        self.q_network.eval()
+        self.epsilon = 0.0
+
+        observation, info = env.reset()
+        episode = 1
+        total_reward = 0
+        done = False
+        rewards = []
+
+        while episode < episodes + 1:
+            
+            state = self.preprocess_observation_grayscale(observation)
+            action = self.choose_action(state)
+
+            next_observation, reward, terminated, truncated, info = env.step(action)
+            done = terminated or truncated
+
+            observation = next_observation
+            total_reward += reward
+
+            if done:
+                
+                observation, info = env.reset()
+                
+                episode += 1
+                rewards.append(total_reward)
+                total_reward = 0
+                done = False
+
+        env.close()
+        
+        return rewards
+                
+        
+
 # def group_episode_rewards(rewards, episode_training_steps, group_size):
 #     grouped_rewards = []
 #     grouped_steps = []

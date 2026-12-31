@@ -70,7 +70,7 @@ def main():
     env = PacmanRewardWrapper(env, -20, -0.01, 3)
     agent = Duelling_DQN_Agent(env.action_space.n)
     
-    history, agent, steps = agent.train_model(agent, env, steps=10000)
+    history, agent, steps = agent.train_model(agent, env, steps=500000)
 
     return history, agent, steps
 
@@ -79,5 +79,5 @@ if __name__ == "__main__":
     history, agent, steps = main()
     save_model_weights(agent, steps, "Duelling_DQN") #use name of local folder ie "DQN"
     save_training_history(history, "Duelling_DQN", steps)
-    plot_training(history, folder="Duelling_DQN", steps=steps, window=2)
+    # plot_training(history, folder="Duelling_DQN", steps=steps, window=2)
     plot_training_detailed(history=history, folder="Duelling_DQN", steps=steps, window=20)
