@@ -16,6 +16,7 @@ from N_Step.n_step_dqn import N_Step_Agent
 from Noisy_DQN.noisy_dqn import NoisyAgent
 from DIST_RL.distributional_rl import C51Agent
 from Rainbow_DQN.rainbow_dqn import Rainbow_DQN_Agent
+from PPO.agent import PPO_Agent
 
 import torch
 import numpy as np
@@ -23,30 +24,30 @@ import csv
 
 
 
-from pathlib import Path
+# from pathlib import Path
 
-MODELS_DIR = Path(__file__).resolve().parent
+# MODELS_DIR = Path(__file__).resolve().parent
 
 MODEL_CONFIGS = {
     "DQN": {
         "class": Agent,
-        "weights": "DQN/Model_Weights/DQN_500000_Steps.pth",
+        "weights": "DQN/Model_Weights/DQN_500000_Steps.pth", #
     },
     "Double_DQN": {
         "class": Double_DQN_Agent,
-        "weights": "Double_DQN/Model_Weights/Double_DQN_500000_Steps.pth",
+        "weights": "Double_DQN/Model_Weights/Double_DQN_500000_Steps.pth", #
     },
     "Duelling_DQN": {
         "class": Duelling_DQN_Agent,
-        "weights": "Duelling_DQN/Model_Weights/Duelling_DQN_500000_Steps.pth",
+        "weights": "Duelling_DQN/Model_Weights/Duelling_DQN_500000_Steps.pth", #
     },
     "N_Step": {
         "class": N_Step_Agent,
-        "weights": "N_Step/Model_Weights/N_Step_500000_Steps.pth",
+        "weights": "N_Step/Model_Weights/N_Step_500000_Steps.pth", #
     },
     "Noisy_DQN": {
         "class": NoisyAgent,
-        "weights": "Noisy_DQN/Model_Weights/Noisy_DQN_500000_Steps.pth",
+        "weights": "Noisy_DQN/Model_Weights/Noisy_DQN_500000_Steps.pth", #
     },
     "C51": {
         "class": C51Agent,
@@ -56,6 +57,10 @@ MODEL_CONFIGS = {
         "class": Rainbow_DQN_Agent,
         "weights": "Rainbow_DQN/Model_Weights/Rainbow_500000_Steps.pth",
     },
+    "PPO": {
+        "class": PPO_Agent,
+        "weights": "PPO\Model_Weights\PPO_1000170_Steps.pth" #
+    }
 }
 
 def load_agent(model_config, env):
@@ -139,3 +144,5 @@ def evaluate_all_models(model_configs, episodes):
 
     return results
 
+if __name__ == "__main__":
+    results = evaluate_all_models(MODEL_CONFIGS, episodes=100)
