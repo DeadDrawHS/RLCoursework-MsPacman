@@ -32,4 +32,3 @@ class PPO(nn.Module):
         state_value = self.criticHead(x)
 
         return action_logits, state_value
-

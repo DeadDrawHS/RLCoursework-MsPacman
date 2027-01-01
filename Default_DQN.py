@@ -225,6 +225,91 @@ class Agent:
         
         return history, agent, max_training_steps
 
+    def evaluate_model(self, episodes, env):
+        self.q_network.eval()
+        self.epsilon = 0.0
+
+        observation, info = env.reset()
+        episode = 1
+        step = 0
+        total_reward = 0
+        done = False
+        rewards = []
+        episode_lengths = []
+
+        while episode < episodes + 1:
+            
+            state = self.preprocess_observation_grayscale(observation)
+            action = self.choose_action(state)
+
+            next_observation, reward, terminated, truncated, info = env.step(action)
+            done = terminated or truncated
+
+            observation = next_observation
+            total_reward += reward
+            step += 1
+
+            if done:
+                
+                observation, info = env.reset()
+                
+                episode += 1
+                rewards.append(total_reward)
+                episode_lengths.append(step)
+                step = 0
+                total_reward = 0
+                done = False
+
+        env.close()
+        
+        return rewards, episode_lengths
+
+def evaluate_model(agent, episodes, env):
+    if hasattr(agent, "epsilon"):
+        agent.epsilon = 0.0
+    if hasattr(agent, "q_network"):
+        agent.q_network.eval()
+    if hasattr(agent, "online_net"):
+        agent.online_net.eval()
+    
+
+    observation, info = env.reset()
+    episode = 1
+    step = 0
+    total_reward = 0
+    done = False
+    rewards = []
+    episode_lengths = []
+
+    while episode < episodes + 1:
+        
+        state = agent.preprocess_observation_grayscale(observation)
+        action = agent.choose_action(state)
+
+        next_observation, reward, terminated, truncated, info = env.step(action)
+        done = terminated or truncated
+
+        observation = next_observation
+        total_reward += reward
+        step += 1
+
+        if done:
+            
+            observation, info = env.reset()
+            
+            episode += 1
+            rewards.append(total_reward)
+            episode_lengths.append(step)
+            step = 0
+            total_reward = 0
+            done = False
+
+    env.close()
+    
+    return rewards, episode_lengths
+                
+        
+
 # def group_episode_rewards(rewards, episode_training_steps, group_size):
 #     grouped_rewards = []
 #     grouped_steps = []
@@ -300,9 +385,9 @@ def plot_training_detailed(history, folder, steps, exploration_type="epsilon", w
     ax = axes[0, 0]
     ax.plot(steps, score, alpha=0.3, label="Episode score")
     ax.plot(steps[w - 1:], moving_avg, linewidth=2, label=f"{w}-episode average")
-    ax.set_title("Raw game score")
+    ax.set_title("Shaped episode reward")
     ax.set_xlabel("Environment steps")
-    ax.set_ylabel("Score")
+    ax.set_ylabel("Shaped reward")
     ax.legend()
 
     axes[0, 1].plot(steps, history["q"])

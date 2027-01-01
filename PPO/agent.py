@@ -1,9 +1,16 @@
+
+import sys
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
 import torch
 from model import PPO
 from rollout_buffer import rolloutBuffer
 import numpy as np
 
-class Agent:
+class PPO_Agent:
 
     def __init__(self, env):
       self.rolloutBuffer = rolloutBuffer(50000)
