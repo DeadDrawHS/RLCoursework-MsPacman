@@ -231,9 +231,11 @@ class Agent:
 
         observation, info = env.reset()
         episode = 1
+        step = 0
         total_reward = 0
         done = False
         rewards = []
+        episode_lengths = []
 
         while episode < episodes + 1:
             
@@ -245,6 +247,7 @@ class Agent:
 
             observation = next_observation
             total_reward += reward
+            step += 1
 
             if done:
                 
@@ -252,12 +255,58 @@ class Agent:
                 
                 episode += 1
                 rewards.append(total_reward)
+                episode_lengths.append(step)
+                step = 0
                 total_reward = 0
                 done = False
 
         env.close()
         
-        return rewards
+        return rewards, episode_lengths
+
+def evaluate_model(agent, episodes, env):
+    if hasattr(agent, "epsilon"):
+        agent.epsilon = 0.0
+    if hasattr(agent, "q_network"):
+        agent.q_network.eval()
+    if hasattr(agent, "online_net"):
+        agent.online_net.eval()
+    
+
+    observation, info = env.reset()
+    episode = 1
+    step = 0
+    total_reward = 0
+    done = False
+    rewards = []
+    episode_lengths = []
+
+    while episode < episodes + 1:
+        
+        state = agent.preprocess_observation_grayscale(observation)
+        action = agent.choose_action(state)
+
+        next_observation, reward, terminated, truncated, info = env.step(action)
+        done = terminated or truncated
+
+        observation = next_observation
+        total_reward += reward
+        step += 1
+
+        if done:
+            
+            observation, info = env.reset()
+            
+            episode += 1
+            rewards.append(total_reward)
+            episode_lengths.append(step)
+            step = 0
+            total_reward = 0
+            done = False
+
+    env.close()
+    
+    return rewards, episode_lengths
                 
         
 

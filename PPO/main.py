@@ -10,7 +10,7 @@ sys.path[:0] = [str(PROJECT_ROOT), str(PPO_DIR)]
 
 import torch
 import gymnasium as gym
-from agent import Agent
+from agent import PPOAgent
 from plotting import plot_training
 from Default_DQN import save_model_weights, save_training_history
 import matplotlib.pyplot as plt
@@ -65,7 +65,7 @@ env = gym.wrappers.FrameStackObservation(env, 4)
 
 total_reward = 0.0
 
-agent = Agent(env)
+agent = PPOAgent(env)
 
 times = []
 rewards = []

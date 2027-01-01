@@ -1,4 +1,9 @@
 
+import sys
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 
 import torch
 from model import PPO
@@ -134,39 +139,6 @@ class PPO_Agent:
     def remember(self, state, action, reward, terminated, truncated, log_prob, state_value, next_state_value):
       experience = [state, action, reward, terminated, truncated, log_prob, state_value, next_state_value]
       self.rolloutBuffer.add(experience)
-
-    def evaluate_model(self, episodes, env): #added this to make the eval file work with ppo as well. Not sure if choose action needs to be changed to turn off exploration?
-            self.q_network.eval()
-    
-            observation, info = env.reset()
-            episode = 1
-            total_reward = 0
-            done = False
-            rewards = []
-    
-            while episode < episodes + 1:
-                
-                state = self.preprocess_observation_grayscale(observation)
-                action = self.choose_action(state)
-    
-                next_observation, reward, terminated, truncated, info = env.step(action)
-                done = terminated or truncated
-    
-                observation = next_observation
-                total_reward += reward
-    
-                if done:
-                    
-                    observation, info = env.reset()
-                    
-                    episode += 1
-                    rewards.append(total_reward)
-                    total_reward = 0
-                    done = False
-    
-            env.close()
-            
-            return rewards
     
 def zipExperience(batch):
   states, actions, rewards, terminated, truncated, old_log_probs, values, next_values = zip(*batch)
